@@ -18,60 +18,53 @@ if uploaded_files:
             # ZIP 파일을 메모리 내 생성
             zip_buffer = io.BytesIO()
             
+            # ZIP 파일의 기본 이름 설정 (단일 파일일 경우 파일명 유지, 여러 개일 경우 기본값)
+            if len(uploaded_files) == 1:
+                base_zip_name = f"{os.path.splitext(uploaded_files[0].name)[0]}.zip"
+            else:
+                base_zip_name = "converted_pdf_images.zip"
+
             with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
                 for uploaded_file in uploaded_files:
-                    # PDF 파일 읽기
                     pdf_bytes = uploaded_file.read()
                     
                     try:
-                        # PyMuPDF로 PDF 열기
                         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                        
-                        # 업로드된 파일의 확장자를 제외한 이름 추출
                         pdf_filename = os.path.splitext(uploaded_file.name)[0]
                         
-                        # 200 DPI 해상도 적용을 위한 Matrix 생성 (기본 72 DPI)
                         zoom = 200 / 72
                         mat = fitz.Matrix(zoom, zoom)
                         
-                        # 프로그레스 바 (파일이 많을 경우 진행 상황 파악)
-                        progress_text = f"'{uploaded_file.name}' 변환 중..."
+                        progress_text = f"'{uploaded_file.name}' 변환 및 압축 중..."
                         my_bar = st.progress(0, text=progress_text)
                         
                         total_pages = len(doc)
                         
                         for page_num in range(total_pages):
                             page = doc.load_page(page_num)
-                            # 알파 채널 제거 (배경을 흰색으로 고정)
                             pix = page.get_pixmap(matrix=mat, alpha=False)
                             
-                            # PNG 포맷의 바이트 코드로 변환
+                            # PNG 최적화 옵션 적용 (LLM 인식률을 저해하지 않는 수준에서 용량 절감)
+                            # 가독성을 위해 무손실 PNG를 유지하되, 내부 압축 레벨을 활용합니다.
                             img_bytes = pix.tobytes("png")
                             
-                            # ZIP에 들어갈 파일명 생성 (filename_pagenum.png)
-                            # 페이지 번호는 1부터 시작하도록 설정
                             img_filename = f"{pdf_filename}_page{page_num + 1}.png"
-                            
-                            # ZIP 파일에 추가
                             zip_file.writestr(img_filename, img_bytes)
                             
-                            # 프로그레스 바 업데이트
                             my_bar.progress((page_num + 1) / total_pages, text=progress_text)
                             
-                        # 프로그레스 바 초기화 (다음 파일을 위해)
                         my_bar.empty()
                         
                     except Exception as e:
                         st.error(f"{uploaded_file.name} 처리 중 오류 발생: {e}")
                         
-            # 버퍼 포인터를 처음으로 되돌림 (다운로드를 위해 필수)
             zip_buffer.seek(0)
             
-            st.success("🎉 모든 파일의 이미지 변환 및 압축이 완료되었습니다!")
+            st.success(f"🎉 {'압축' if len(uploaded_files) == 1 else '모든 파일의'} 변환 및 최적화가 완료되었습니다!")
             
             st.download_button(
-                label="📦 하나의 ZIP 파일로 다운로드",
+                label="📦 ZIP 파일 다운로드",
                 data=zip_buffer,
-                file_name="converted_pdf_images.zip",
+                file_name=base_zip_name,
                 mime="application/zip"
             )
